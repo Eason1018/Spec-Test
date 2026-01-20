@@ -1,0 +1,454 @@
+openapi: 3.1.0
+info:
+  title: Trial & Subscription Guardian API
+  version: 0.1.0
+  description: Local API contract for managing subscriptions, reminders, charges, and cancellation tasks.
+servers:
+  - url: http://localhost:4173
+paths:
+  /home:
+    get:
+      summary: Get grouped upcoming charges, monthly total, and alerts
+      parameters:
+        - name: timezone
+          in: query
+          required: false
+          schema:
+            type: string
+          description: IANA timezone; defaults to client zone.
+      responses:
+        '200':
+          description: Grouped upcoming charges and alerts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeSummary'
+  /subscriptions:
+    get:
+      summary: List subscriptions with search, filter, and sort
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+          description: Search text across name and notes.
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [Trial, Active, Canceled]
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [nextChargeDate, price]
+          description: Sort field; default nextChargeDate.
+        - name: order
+          in: query
+          schema:
+            type: string
+            enum: [asc, desc]
+          description: Sort order; default asc for date, desc for price when selected.
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Subscriptions list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Subscription'
+                  total:
+                    type: integer
+    post:
+      summary: Create a subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionCreate'
+      responses:
+        '201':
+          description: Created subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+  /subscriptions/{id}:
+    get:
+      summary: Get a subscription
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      responses:
+        '200':
+          description: Subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '404':
+          description: Not found
+    put:
+      summary: Replace a subscription
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionUpdate'
+      responses:
+        '200':
+          description: Updated subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+    patch:
+      summary: Update subscription status or selected fields
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubscriptionPatch'
+      responses:
+        '200':
+          description: Updated subscription
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+  /subscriptions/{id}/charges:
+    get:
+      summary: List charge history for a subscription
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      responses:
+        '200':
+          description: Charge history entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ChargeHistoryEntry'
+    post:
+      summary: Add a charge history entry
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChargeHistoryCreate'
+      responses:
+        '201':
+          description: Created charge entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChargeHistoryEntry'
+  /subscriptions/{id}/tasks:
+    get:
+      summary: Get cancellation checklist for a subscription
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      responses:
+        '200':
+          description: Checklist items
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CancellationTask'
+    post:
+      summary: Add a cancellation task
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationTaskCreate'
+      responses:
+        '201':
+          description: Created task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationTask'
+  /subscriptions/{id}/tasks/{taskId}:
+    patch:
+      summary: Update a cancellation task
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+        - name: taskId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationTaskPatch'
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancellationTask'
+  /subscriptions/{id}/reminders:
+    get:
+      summary: Get reminder schedule and last sent info
+      parameters:
+        - $ref: '#/components/parameters/subscriptionId'
+      responses:
+        '200':
+          description: Reminder schedule
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReminderSchedule'
+
+components:
+  parameters:
+    subscriptionId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  schemas:
+    SubscriptionBase:
+      type: object
+      required: [name, price, billingCycle, nextChargeDate, status]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        category:
+          type: string
+          maxLength: 60
+        price:
+          type: number
+          minimum: 0
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+          default: USD
+        billingCycle:
+          type: string
+          enum: [monthly, yearly]
+        nextChargeDate:
+          type: string
+          format: date
+        trialEndDate:
+          type: string
+          format: date
+          nullable: true
+        reminderDays:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+            maximum: 30
+          description: Offsets in days before nextChargeDate or trialEndDate.
+        status:
+          type: string
+          enum: [Trial, Active, Canceled]
+        notes:
+          type: string
+          maxLength: 500
+    SubscriptionCreate:
+      allOf:
+        - $ref: '#/components/schemas/SubscriptionBase'
+    SubscriptionUpdate:
+      allOf:
+        - $ref: '#/components/schemas/SubscriptionBase'
+    SubscriptionPatch:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [Trial, Active, Canceled]
+        nextChargeDate:
+          type: string
+          format: date
+        trialEndDate:
+          type: string
+          format: date
+        reminderDays:
+          type: array
+          items:
+            type: integer
+        notes:
+          type: string
+    Subscription:
+      allOf:
+        - $ref: '#/components/schemas/SubscriptionBase'
+        - type: object
+          properties:
+            id:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    ChargeHistoryCreate:
+      type: object
+      required: [chargeDate, amount]
+      properties:
+        chargeDate:
+          type: string
+          format: date
+        amount:
+          type: number
+          minimum: 0
+        description:
+          type: string
+          maxLength: 200
+    ChargeHistoryEntry:
+      allOf:
+        - $ref: '#/components/schemas/ChargeHistoryCreate'
+        - type: object
+          properties:
+            id:
+              type: string
+            subscriptionId:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+    CancellationTaskCreate:
+      type: object
+      required: [label]
+      properties:
+        label:
+          type: string
+          minLength: 1
+          maxLength: 120
+    CancellationTaskPatch:
+      type: object
+      properties:
+        label:
+          type: string
+          maxLength: 120
+        isComplete:
+          type: boolean
+    CancellationTask:
+      allOf:
+        - $ref: '#/components/schemas/CancellationTaskCreate'
+        - type: object
+          properties:
+            id:
+              type: string
+            subscriptionId:
+              type: string
+            isComplete:
+              type: boolean
+            completedAt:
+              type: string
+              format: date-time
+              nullable: true
+            updatedAt:
+              type: string
+              format: date-time
+    ReminderSchedule:
+      type: object
+      properties:
+        subscriptionId:
+          type: string
+        chargeReminderDays:
+          type: array
+          items:
+            type: integer
+        trialReminderDays:
+          type: array
+          items:
+            type: integer
+        lastChargeRemindersSent:
+          type: object
+          additionalProperties:
+            type: string
+            format: date-time
+        lastTrialRemindersSent:
+          type: object
+          additionalProperties:
+            type: string
+            format: date-time
+        timezone:
+          type: string
+        nextChargeDateSnapshot:
+          type: string
+          format: date
+        nextTrialDateSnapshot:
+          type: string
+          format: date
+        updatedAt:
+          type: string
+          format: date-time
+    HomeSummary:
+      type: object
+      properties:
+        monthlyTotal:
+          type: number
+        upcoming:
+          type: object
+          properties:
+            next7Days:
+              type: array
+              items:
+                $ref: '#/components/schemas/Subscription'
+            thisMonth:
+              type: array
+              items:
+                $ref: '#/components/schemas/Subscription'
+        alerts:
+          type: array
+          items:
+            type: object
+            properties:
+              subscriptionId:
+                type: string
+              type:
+                type: string
+                enum: [trialEnding, chargeUpcoming]
+              message:
+                type: string
+              eventDate:
+                type: string
+                format: date
